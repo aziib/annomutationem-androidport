@@ -1,0 +1,5 @@
+* text=auto
+*.sh text eol=lf
+*.png binary
+third_party/** linguist-vendored
+*.cmd text eol=crlf

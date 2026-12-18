@@ -1,0 +1,15 @@
+# build output
+build/
+dist/
+# signing keys
+*.keystore
+*.jks
+# never commit game files, saves or trainers
+ANNOMutationem/
+Anno_Data/
+*.exe
+*.dll
+*.db
+*.zip
+run/
+__pycache__/
