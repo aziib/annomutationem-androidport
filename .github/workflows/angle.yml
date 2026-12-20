@@ -24,7 +24,8 @@ jobs:
           git clone https://chromium.googlesource.com/angle/angle
           cd angle && git log -1 --format='%H %cd' | tee ../angle-commit.txt
           python3 scripts/bootstrap.py
-          echo "target_os = ['android']" >> .gclient
+          python3 -c "import re;p='.gclient';s=open(p).read();s=re.sub(r'target_os\s*=\s*\[[^\]]*\]',\"target_os = ['android']\",s) if 'target_os' in s else s+\"\ntarget_os = ['android']\n\";open(p,'w').write(s)"
+          cat .gclient
           gclient sync --no-history --shallow -j8
           df -h /
       - name: Patch
