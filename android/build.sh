@@ -14,6 +14,7 @@ cmake --build build/android
 
 B=build/apk; rm -rf build/apk; mkdir -p $B/classes $B/dex $B/lib/arm64-v8a $B/gen $B/assets dist
 cp NOTICES.txt $B/assets/
+[ -f build/angle/ANGLE-LICENSE ] && cp build/angle/ANGLE-LICENSE $B/assets/
 "$BT/aapt2$X" compile --dir android/res -o $B/res.zip
 "$BT/aapt2$X" link -o $B/base.apk -I "$J" --manifest android/AndroidManifest.xml $B/res.zip --java $B/gen -A $B/assets
 find android/java $B/gen -name '*.java' > $B/sources.txt
@@ -22,8 +23,16 @@ javac -encoding UTF-8 -nowarn -source 11 -target 11 -classpath "$J" -d $B/classe
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --release --min-api 29 --lib "$J" --output $B/dex $B/classes.jar
 STRIP=$NDK/toolchains/llvm/prebuilt/$HOST/bin/llvm-strip$X
 "$STRIP" -o $B/lib/arm64-v8a/libmain.so build/android/libmain.so
+LIBS="lib/arm64-v8a/libmain.so"
+# The Vulkan renderer, when ANGLE is in build/angle: the game code linked to ANGLE, ANGLE itself, and libadrenotools' hooks for custom drivers
+if [ -f build/android/libmain_vk.so ]; then
+  "$STRIP" -o $B/lib/arm64-v8a/libmain_vk.so build/android/libmain_vk.so
+  cp build/angle/libEGL_angle.so build/angle/libGLESv2_angle.so $B/lib/arm64-v8a/
+  for h in hook_impl main_hook file_redirect_hook gsl_alloc_hook; do f=$(find build/android -name "lib$h.so" | head -1); "$STRIP" -o $B/lib/arm64-v8a/lib$h.so "$f"; done
+  LIBS="$LIBS lib/arm64-v8a/libmain_vk.so lib/arm64-v8a/libEGL_angle.so lib/arm64-v8a/libGLESv2_angle.so lib/arm64-v8a/libhook_impl.so lib/arm64-v8a/libmain_hook.so lib/arm64-v8a/libfile_redirect_hook.so lib/arm64-v8a/libgsl_alloc_hook.so"
+fi
 cp $B/base.apk $B/u.apk
-(cd $B && jar uf u.apk -C dex classes.dex lib/arm64-v8a/libmain.so)
+(cd $B && jar uf u.apk -C dex classes.dex $LIBS)
 "$BT/zipalign$X" -f -p 4 $B/u.apk $B/a.apk
 # Your own debug key, made on the first build. It is not in the repository; keep it to be able to update your installed app.
 K=android/debug.keystore

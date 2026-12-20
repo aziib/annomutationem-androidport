@@ -30,13 +30,30 @@ import java.io.File;
 import java.util.Arrays;
 
 public final class GameActivity extends Activity implements SurfaceHolder.Callback, InputManager.InputDeviceListener, TouchPad.Listener {
-    static { System.loadLibrary("main"); }
+    private static String loaded;
+    /** Loads the game code for the chosen renderer: libmain (OpenGL ES) or libmain_vk (ANGLE on Vulkan, with a custom driver if one is chosen) */
+    static void load(android.content.Context c, Settings set) {
+        if (loaded != null) return;
+        boolean vk = set.renderer().equals("vk") && Drivers.vulkan(c);
+        if (vk) try {
+            android.system.Os.setenv("ANNO_NATIVE_DIR", c.getApplicationInfo().nativeLibraryDir, true);
+            Drivers.Driver d = Drivers.find(c, set.driver());
+            android.system.Os.setenv("ANNO_DRIVER_DIR", d == null ? "" : d.dir.getPath() + "/", true);
+            android.system.Os.setenv("ANNO_DRIVER_LIB", d == null ? "" : d.lib, true);
+        } catch (android.system.ErrnoException ignored) { }
+        loaded = vk ? "main_vk" : "main";
+        System.loadLibrary(loaded);
+    }
+    static native String nativeRenderer();
     static native void nativeStart(String game, String save, String cache, String log);
     static native void nativeWindow(android.view.Surface s);
     static native void nativePad(int which, int buttons, int lx, int ly, int rx, int ry, int lt, int rt);
     static native void nativePause(boolean paused);
     static native void nativeLayout(int style);
     static native float nativeFps();
+    /** the game's rumble: left motor << 16 | right motor, 0 to 65535 each */
+    static native int nativeRumble();
+    private Rumble rumble;
     /** the longest frame of the last half second, ms */
     static native float nativeWorst();
     /** Screen refresh to suit the cap (the Duo has 60 and 120 Hz), and the options with the rate the screen really runs at */
@@ -79,6 +96,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         set = new Settings(this);
+        load(this, set);
         current = this;
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         FrameLayout root = new FrameLayout(this);
@@ -111,6 +129,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         nativeOptions(options());
         nativeStart(set.game(), save.getPath(), getFilesDir().getPath(), new File(ext, "log.txt").getPath());
         ui.postDelayed(tick, 500);
+        rumble = new Rumble(this, set, ui);
     }
     /** The PC game takes names from the keyboard, so Android's own keyboard stands in for it */
     private boolean naming;  // Android may put its keyboard on the second display, so that one is left free meanwhile
@@ -146,7 +165,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             float[] ms = nativeTimes();
             int hz = Math.round(getWindowManager().getDefaultDisplay().getRefreshRate());
             if (hz != hzSeen) { hzSeen = hz; nativeOptions(options()); }  // the screen switched to the rate asked for
-            fps.setText(String.format(java.util.Locale.US, "%.1f fps (cap %d, screen %d Hz)  slowest %.0f ms  game %.1f  draw %.1f  gpu %.1f ms", nativeFps(), set.cap(), hz, nativeWorst(), ms[0], ms[1], ms[2]));
+            fps.setText(String.format(java.util.Locale.US, "%.1f fps (cap %d, screen %d Hz)  slowest %.0f ms  game %.1f  draw %.1f  gpu %.1f ms", nativeFps(), set.cap(), hz, nativeWorst(), ms[0], ms[1], ms[2]) + "\n" + nativeRenderer());
             ui.postDelayed(this, 500);
         }
     };
@@ -187,7 +206,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private void sendTouch() { nativePad(1, touch[0] | tabs, touch[1], touch[2], 0, 0, touch[3], touch[4]); }
     @Override protected void onStart() { super.onStart(); started = true; paused(); showSecond(); }
     @Override protected void onStop() { started = false; paused(); showSecond(); super.onStop(); }
-    private void paused() { nativePause(!started || menu != null); }
+    private void paused() { nativePause(!started || menu != null); if (rumble != null) { if (started && menu == null) rumble.start(); else rumble.stop(); } }
 
     @Override protected void onDestroy() {
         ((DisplayManager) getSystemService(DISPLAY_SERVICE)).unregisterDisplayListener(displays);
@@ -295,6 +314,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         l.addView(first);
         choice(l, "Touch buttons", "touch", new String[]{"auto", "on", "off"}, new String[]{"Only without a gamepad", "Always", "Never"});
         opacity(l, dim);
+        choice(l, "Rumble", "rumble", new String[]{"device", "pad", "off"}, new String[]{"On the device", "On the gamepad", "Off"});
         choice(l, "Second screen", "second", new String[]{"on", "off"}, new String[]{"On", "Off"});
         choice(l, "Show frame rate", "fps", new String[]{"off", "on"}, new String[]{"Off", "On"});
         choice(l, "FPS cap", "cap", new String[]{"60", "90", "120", "30", "40", "45"}, new String[]{"60", "90", "120", "30", "40", "45"});

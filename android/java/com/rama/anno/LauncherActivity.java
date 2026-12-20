@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
 import android.view.Gravity;
+import android.view.View;
 import android.view.KeyEvent;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -25,12 +26,13 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 public final class LauncherActivity extends Activity {
-    private static final int PICK_GAME = 1, IMPORT_SAVE = 2, EXPORT_SAVE = 3;
+    private static final int PICK_GAME = 1, IMPORT_SAVE = 2, EXPORT_SAVE = 3, IMPORT_DRIVER = 4;
     private static final String SAVE_NAME = "(?i)(GameData|_auto|_save\\d+)\\.db";
     private static final String EXE = "Anno.exe", DATA = "Anno_Data";
     private Settings set;
     private TextView status, gameCheck, saveCheck;
-    private Button start, touch, second, cheats, res, cap, up, far, hdr, gam;
+    private Button rend, drv, ask, delDrv;
+    private Button start, touch, rumble, second, cheats, res, cap, up, far, hdr, gam;
     private boolean onCheats;
     private LayoutRow.Sample preview;
     private ScrollView main;
@@ -55,6 +57,10 @@ public final class LauncherActivity extends Activity {
             set.set("touch", set.touch().equals("auto") ? "on" : set.touch().equals("on") ? "off" : "auto");
             refresh();
         }));
+        l.addView(rumble = Ui.button(this, "", false, v -> {
+            set.set("rumble", set.rumble().equals("device") ? "pad" : set.rumble().equals("pad") ? "off" : "device");
+            refresh();
+        }));
         l.addView(second = Ui.button(this, "", false, v -> {
             set.set("second", set.second() ? "off" : "on");
             refresh();
@@ -68,6 +74,16 @@ public final class LauncherActivity extends Activity {
         TextView pic = Ui.text(this, "Picture", 20, Ui.TEXT); pic.setPadding(0, Ui.dp(this, 26), 0, 0); l.addView(pic);
         l.addView(hdr = Ui.button(this, "", false, v -> { set.set("hdr", set.hdr() == 1 ? "0" : "1"); refresh(); }));
         l.addView(gam = Ui.button(this, "", false, v -> { int[] g = Settings.GAMMAS; int i = 0; while (i < g.length && g[i] != set.gamma()) i++; set.set("gamma", "" + g[(i + 1) % g.length]); refresh(); }));
+        TextView gr = Ui.text(this, "Renderer", 20, Ui.TEXT); gr.setPadding(0, Ui.dp(this, 26), 0, 0); l.addView(gr);
+        l.addView(rend = Ui.button(this, "", false, v -> { if (!Drivers.vulkan(this)) { say("This build of the app has no Vulkan renderer."); return; } set.set("renderer", set.renderer().equals("vk") ? "gl" : "vk"); refresh(); }));
+        l.addView(drv = Ui.button(this, "", false, v -> {
+            List<Drivers.Driver> ds = Drivers.list(this); String[] k = new String[ds.size() + 1]; k[0] = ""; for (int i = 0; i < ds.size(); i++) k[i + 1] = ds.get(i).dir.getName();
+            int i = java.util.Arrays.asList(k).indexOf(set.driver()); set.set("driver", k[(i + 1) % k.length]); refresh(); }));
+        l.addView(Ui.button(this, "Import a Vulkan driver (zip)", false, v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), IMPORT_DRIVER)));
+        l.addView(delDrv = Ui.button(this, "", false, v -> {
+            Drivers.Driver d = Drivers.find(this, set.driver()); if (d == null) return;
+            new AlertDialog.Builder(this).setMessage("Delete the driver " + d.name + "?").setPositiveButton("Delete", (x, y) -> { Drivers.delete(d.dir); set.set("driver", ""); refresh(); }).setNegativeButton("Cancel", null).show(); }));
+        l.addView(ask = Ui.button(this, "", false, v -> { set.set("askRenderer", set.askRenderer() ? "off" : "on"); refresh(); }));
         TextView ot = Ui.text(this, "", 16, Ui.TEXT);
         ot.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), 0, 0);
         SeekBar bar = new SeekBar(this);
@@ -151,6 +167,7 @@ public final class LauncherActivity extends Activity {
         mark(saveCheck, n > 0, n > 0 ? "Save files: " + n : sys ? "No saved games yet (only game settings)" : "No saves yet");
         start.setAlpha(e == null ? 1 : 0.5f);
         preview.setStyle(set.pad());
+        rumble.setText("Rumble: " + (set.rumble().equals("device") ? "On the device" : set.rumble().equals("pad") ? "On the gamepad" + (Rumble.padHas() ? "" : " (no gamepad with rumble found now)") : "Off"));
         touch.setText("Touch buttons: " + (set.touch().equals("auto") ? "Only without a gamepad" : set.touch().equals("on") ? "Always" : "Never"));
         res.setText("Picture size: " + (set.res() == 1080 ? "1080p (sharpest)" : set.res() == 900 ? "900p (balanced)" : "720p (fastest)") + ", menus and texts stay sharp");
         cap.setText("FPS cap: " + set.cap());
@@ -158,14 +175,33 @@ public final class LauncherActivity extends Activity {
         far.setText("Draw distance: " + Settings.FAR_N[Math.max(0, Math.min(2, set.far()))] + " (Near leaves out more small far things)");
         hdr.setText("HDR: " + (set.hdr() == 1 ? "On (the game's own look: deep shadows, strong colour)" : "Off (plain look, brighter shadows, softer colour)"));
         gam.setText(String.format(java.util.Locale.US, "Gamma: %.2f (more is brighter in the dark parts, 1.00 is the game's own)", set.gamma() / 100f));
+        boolean hasVk = Drivers.vulkan(this); Drivers.Driver dv = Drivers.find(this, set.driver());
+        rend.setText("Renderer: " + (!hasVk ? "OpenGL (no Vulkan in this build)" : set.renderer().equals("vk") ? "Vulkan (ANGLE)" : "OpenGL (the device's own driver)"));
+        drv.setText("Vulkan driver: " + (dv == null ? "System" : dv.name + (dv.about.isEmpty() ? "" : " (" + dv.about + ")")));
+        delDrv.setText(dv == null ? "Delete the selected driver (none chosen)" : "Delete the driver " + dv.name); delDrv.setEnabled(dv != null);
+        ask.setText("Ask for the renderer at start: " + (set.askRenderer() ? "On" : "Off"));
+        for (View x : new View[]{drv, delDrv, ask}) x.setVisibility(hasVk ? View.VISIBLE : View.GONE);
         int on = Cheats.count(set);
         cheats.setText("Cheats: " + (on == 0 ? "Off" : on + " on"));
         second.setText("Second screen buttons: " + (set.second() ? "On" : "Off") + (SecondScreen.find(this, getWindowManager().getDefaultDisplay()) == null ? " (no second display found)" : ""));
     }
     private void startGame() {
-        if (problem(set.game()) == null) startActivity(new Intent(this, GameActivity.class));
-        else askInstall();
+        if (problem(set.game()) != null) { askInstall(); return; }
+        if (!set.askRenderer() || !Drivers.vulkan(this)) { play(); return; }
+        List<Drivers.Driver> ds = Drivers.list(this);
+        String[] names = new String[ds.size() + 2]; String[][] pick = new String[names.length][];
+        names[0] = "OpenGL (the device's own driver)"; pick[0] = new String[]{"gl", set.driver()};
+        names[1] = "Vulkan (system driver)"; pick[1] = new String[]{"vk", ""};
+        for (int i = 0; i < ds.size(); i++) { names[i + 2] = "Vulkan (" + ds.get(i).name + ")"; pick[i + 2] = new String[]{"vk", ds.get(i).dir.getName()}; }
+        int now = 0; for (int i = 1; i < pick.length; i++) if (set.renderer().equals("vk") && pick[i][1].equals(set.driver())) now = i;
+        final int[] sel = {now};
+        new AlertDialog.Builder(this).setTitle("Renderer")
+                .setSingleChoiceItems(names, now, (x, i) -> sel[0] = i)
+                .setPositiveButton("Start", (x, y) -> { set.set("renderer", pick[sel[0]][0]); set.set("driver", pick[sel[0]][1]); refresh(); play(); })
+                .setNeutralButton("Start, don't ask again", (x, y) -> { set.set("renderer", pick[sel[0]][0]); set.set("driver", pick[sel[0]][1]); set.set("askRenderer", "off"); refresh(); play(); })
+                .setNegativeButton("Cancel", null).show();
     }
+    private void play() { startActivity(new Intent(this, GameActivity.class)); }
     // ---- installing: the zip of the Windows Steam copy is unpacked into the app's OBB folder on the device or the SD card, and the game is read from there
     private File target;
     private void askInstall() {
@@ -226,6 +262,11 @@ public final class LauncherActivity extends Activity {
         Uri u = d.getData();
         if (req == IMPORT_SAVE) { importSaves(u); return; }
         if (req == EXPORT_SAVE) { exportSaves(u); return; }
+        if (req == IMPORT_DRIVER) {
+            try { Drivers.Driver dv = Drivers.importZip(this, u); set.set("driver", dv.dir.getName()); if (Drivers.vulkan(this)) set.set("renderer", "vk"); refresh(); say("Driver imported: " + dv.name + (dv.about.isEmpty() ? "" : "\n" + dv.about) + "\n\nIt is used with the Vulkan renderer."); }
+            catch (Exception e) { say("The driver could not be imported: " + e.getMessage()); }
+            return;
+        }
         install(u);
     }
     private void say(String s) { new AlertDialog.Builder(this).setMessage(s).setPositiveButton("OK", null).show(); }

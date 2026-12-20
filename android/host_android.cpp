@@ -60,11 +60,12 @@ void os_audio() { g_soundOn = true; openSound(); }
 static void pauseGame(bool p) { { std::lock_guard<std::mutex> l(g_wm); if (g_paused == p) return; g_paused = p; g_wc.notify_all(); } std::lock_guard<std::mutex> l(g_am); if (g_as) p ? AAudioStream_requestPause(g_as) : AAudioStream_requestStart(g_as); }
 
 // ---- gamepad: Java sends the state of the real gamepad (0) and of the buttons on the screen (1), in XInput's terms
+static std::atomic<u32> g_rumble{0};  // the game's two motor speeds, left << 16 | right
 struct Pad { u32 b = 0; int a[6] = {}; }; static std::mutex g_pm; static Pad g_pad[2]; static u32 g_pkt = 1, g_tap = 0; static u64 g_tapEnd;  // g_tap: buttons pressed in the last moments; the game only notices what lasts for two of its steps
 struct XState { u32 pkt; u16 b; u8 lt, rt; short lx, ly, rx, ry; };
 void reg_drive() {
   DEF("XInputGetState", [](u32 i, XState* s) -> u32 { if (i) return 1167; std::lock_guard<std::mutex> l(g_pm); if (g_tap && os_nanos() > g_tapEnd) { g_tap = 0; g_pkt++; } int v[6]; for (int k = 0; k < 6; k++) v[k] = abs(g_pad[1].a[k]) > abs(g_pad[0].a[k]) ? g_pad[1].a[k] : g_pad[0].a[k]; *s = {g_pkt, (u16)(g_pad[0].b | g_pad[1].b | g_tap), (u8)v[4], (u8)v[5], (short)v[0], (short)v[1], (short)v[2], (short)v[3]}; return 0; });
-  DEF("XInputSetState", [](u32 i, void*) -> u32 { return i ? 1167 : 0; });
+  DEF("XInputSetState", [](u32 i, const u16* v) -> u32 { if (i) return 1167; if (v) { u32 m = (u32)v[0] << 16 | v[1]; static bool seen; if (m && !seen) { seen = true; rlog("rumble %u %u", v[0], v[1]); } g_rumble = m; } return 0; });
   DEF("XInputGetCapabilities", [](u32 i, u32, u8* c) -> u32 { if (i) return 1167; memset(c, 0xff, 20); c[0] = 1; c[1] = 1; c[2] = 0; c[3] = 0; return 0; });
 }
 
@@ -83,6 +84,13 @@ extern std::atomic<int> g_padType;
 J(void, nativeLayout)(JNIEnv*, jclass, jint l) { g_padType = l == 0 ? 10 : l == 2 ? 5 : 3; }  // Steam's numbers for Switch Pro, PS4 and Xbox One: the game picks its button pictures by them
 extern std::atomic<float> g_gameFps, g_gameMs;
 J(jfloat, nativeFps)(JNIEnv*, jclass) { return g_gameFps; }
+#ifdef ANNO_VULKAN
+extern std::string g_driverNote;
+#else
+static std::string g_driverNote = "OpenGL (device driver)";
+#endif
+J(jstring, nativeRenderer)(JNIEnv* e, jclass) { static bool said; if (!said) { said = true; rlog("renderer: %s", g_driverNote.c_str()); } return e->NewStringUTF(g_driverNote.c_str()); }
+J(jint, nativeRumble)(JNIEnv*, jclass) { return (jint)g_rumble.load(); }
 J(jfloat, nativeWorst)(JNIEnv*, jclass) { return g_gameMs; }
 J(jint, nativeFrames)(JNIEnv*, jclass) { return g_frames; }
 static std::string str(JNIEnv* e, jstring s) { const char* c = e->GetStringUTFChars(s, nullptr); std::string r = c; e->ReleaseStringUTFChars(s, c); return r; }

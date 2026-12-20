@@ -13,6 +13,7 @@ public final class SecondActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        GameActivity.load(this, new Settings(this));
         if (GameActivity.current == null) { finish(); return; }
         open = this;
         panel = new SecondScreen.Panel(this);

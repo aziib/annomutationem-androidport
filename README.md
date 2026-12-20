@@ -18,6 +18,7 @@
   <a href="#-install-the-game">Install the game</a> ·
   <a href="#-saves">Saves</a> ·
   <a href="#%EF%B8%8F-settings">Settings</a> ·
+  <a href="#-vulkan-and-custom-drivers">Vulkan</a> ·
   <a href="#-cheats">Cheats</a> ·
   <a href="#-build-it-yourself">Build</a> ·
   <a href="#-known-limits">Known limits</a>
@@ -45,6 +46,8 @@ This is an unofficial Android port of the **PC (Steam) version of ANNO: Mutation
 | 💾 **Saves** | Import and export as a zip, to and from the PC version |
 | 🎮 **Controllers** | Xbox button layout, as the game shows it. Touch buttons hide when a gamepad is connected |
 | 🖥️ **Second screen** | Menu, Map, L3, R3, LB, RB, LT, RT and the frame rate on the second display of dual screen handhelds |
+| 🌋 **Vulkan renderer** | Choose OpenGL or Vulkan at start. Vulkan can use your own driver zip, such as Turnip ([details](#-vulkan-and-custom-drivers)) |
+| 📳 **Rumble** | On the device, on the gamepad, or off |
 | 🎞️ **FPS cap up to 120** | 30, 40, 45, 60, 90 or 120. The screen switches to 60 or 120 Hz to match |
 | 🌗 **HDR and gamma** | Keep the game's deep HDR look, or brighten the shadows |
 | 📊 **Frame rate counter** | Real game frames, the slowest frame, and how long the game, the drawing and the graphics chip take |
@@ -74,7 +77,7 @@ The game data goes into the app's own `Android/obb/com.rama.anno` folder. **Dele
 
 ### 3. Play
 
-Tap **Start game**. The first start prepares the game's code for your device, which takes about 15 seconds on a Retroid Pocket Duo. Later starts reuse it.
+Tap **Start game** and choose the renderer: **OpenGL** or **Vulkan** (see [Vulkan and custom drivers](#-vulkan-and-custom-drivers)). The first start prepares the game's code for your device, which takes about 15 seconds on a Retroid Pocket Duo. Later starts reuse it.
 
 ## 💾 Saves
 
@@ -97,6 +100,9 @@ These are on the start screen and in the Android **Back** menu while playing (Sh
 | Draw distance | Far, Medium, Near |
 | HDR | On: the game's own look, with deep shadows and strong colour. Off: brighter shadows and softer colour |
 | Gamma | 0.80 to 2.00. 1.00 is the game's own picture, higher is brighter in the dark parts |
+| Renderer | OpenGL (the device's own driver) or Vulkan (ANGLE), asked at start unless you turn that off |
+| Vulkan driver | System, or a driver zip you imported |
+| Rumble | On the device, on the gamepad, or off |
 | Touch buttons | Only without a gamepad, always or never, with an opacity slider |
 | Second screen buttons | On or off |
 | Show frame rate | On or off |
@@ -104,6 +110,26 @@ These are on the start screen and in the Android **Back** menu while playing (Sh
 > [!TIP]
 > **Too dark?** Turn **HDR** off and set **Gamma** to 1.20 as a start.
 > **Too slow?** Lower the in-game resolution or **Graphics settings** in the game's own options, and use a lower **Picture size**. On the Retroid Pocket Duo the game runs at about 30 fps at 1280 x 720 with the game's Low preset.
+
+## 🌋 Vulkan and custom drivers
+
+The game draws with Direct3D 11, which this port turns into OpenGL ES. There are two ways to run that on your device:
+
+| Renderer | What it uses |
+| --- | --- |
+| **OpenGL** | Your device's own OpenGL ES driver. Tested on the Retroid Pocket Duo |
+| **Vulkan** | [ANGLE](https://chromium.googlesource.com/angle/angle), Google's OpenGL ES on Vulkan, with your device's Vulkan driver or a custom one |
+
+**To use a custom driver** such as Turnip:
+
+1. Download a driver zip made for your GPU. It is the same format as for emulators: a zip with a `meta.json` and the driver's `.so` file.
+2. In the app, tap **Import a Vulkan driver (zip)** and choose the zip.
+3. Tap **Start game** and choose **Vulkan (your driver's name)**.
+
+**Vulkan driver** switches between the system driver and the drivers you imported, and **Delete the driver** removes one. The frame rate counter (Show frame rate in the Back menu) shows which renderer and driver are in use. If a custom driver does not load, the app falls back to the system driver and says so there.
+
+> [!NOTE]
+> The Vulkan renderer is new and has not been tested on a device yet. If the picture is wrong or the game does not start, go back to OpenGL and please [tell me](https://github.com/aziib/annomutationem-androidport/issues) which driver you used.
 
 ## 🔫 Cheats
 
@@ -149,6 +175,8 @@ export ANDROID_HOME=/path/to/android-sdk
 bash android/build.sh
 ```
 
+**Vulkan renderer (optional):** ANGLE can only be built on Linux, so the workflow [Build ANGLE for Android](.github/workflows/angle.yml) builds it in GitHub Actions, with the small patch in `tools/angle_patch.py`. Download its `angle-android-arm64` artifact and unpack it into `build/angle/` before you build. Without it, the app is built with the OpenGL renderer only.
+
 The script writes the app to `dist/anno-port.apk`. It downloads nothing, and no game files are needed to build. I have only built it on Windows so far.
 
 The first build makes your own signing key, `android/debug.keystore`. Android does not install your build over the released APK, because the keys differ. Export your saves, uninstall the old app, then install yours.
@@ -162,14 +190,15 @@ The first build makes your own signing key, `android/debug.keystore`. Android do
 | `recomp/` | Reads the PC program and translates its x86-64 code to ARM64 |
 | `runtime/` | Stands in for Windows, Direct3D 11 (on OpenGL ES 3.2), sound, controllers and Steam, with the cheats and picture settings |
 | `android/` | Start screen, game install from a zip, settings, touch buttons, second screen and the build script |
-| `third_party/` | Zydis and bcdec |
+| `third_party/` | Zydis, bcdec and libadrenotools |
+| `tools/` | The ANGLE patch for custom drivers |
 
 ## 🐞 Known limits
 
 - **This is an early version.** Only a part of the game has been tested, so keep backups of your saves.
 - The graphics chip is the limit on most phones. Expect about 30 fps on a Retroid Pocket Duo, so the 90 and 120 caps are for faster devices.
 - The **Upscaler** setting has no effect in the game yet, because the game draws its 3D picture together with its menus.
-- Custom Vulkan drivers (such as Turnip) are not supported, because the port draws with OpenGL ES.
+- The Vulkan renderer is new and untested on devices so far.
 - DLC is turned off.
 - Steam does not run on Android. There are no achievements and no cloud saves, so move saves with the zip import and export.
 - Only the Retroid Pocket Duo has been used for testing. If it crashes or looks wrong on your device, please [open an issue](https://github.com/aziib/annomutationem-androidport/issues) with your device name and `Android/data/com.rama.anno/files/log.txt`, copied before you start the game again.
@@ -186,6 +215,6 @@ This is my fourth recompilation project, and I would love to make more. If you w
 
 ## 📄 License and credits
 
-The source code of this port is under the [GNU GPL v3](LICENSE). It uses [Zydis](https://github.com/zyantific/zydis) (MIT) and [bcdec](https://github.com/iOrange/bcdec) (see its license file), and adapted parts of AMD FidelityFX Super Resolution 1.0 (MIT) and Qualcomm Snapdragon Game Super Resolution 1 (BSD 3-Clause), see [NOTICES.txt](NOTICES.txt). The cheats follow the ideas of a PC trainer, rebuilt for this port. No part of the trainer is included.
+The source code of this port is under the [GNU GPL v3](LICENSE). It uses [Zydis](https://github.com/zyantific/zydis) (MIT), [bcdec](https://github.com/iOrange/bcdec) (see its license file), [ANGLE](https://chromium.googlesource.com/angle/angle) (BSD 3-Clause) and [libadrenotools](https://github.com/bylaws/libadrenotools) (BSD 2-Clause), and adapted parts of AMD FidelityFX Super Resolution 1.0 (MIT) and Qualcomm Snapdragon Game Super Resolution 1 (BSD 3-Clause), see [NOTICES.txt](NOTICES.txt). The cheats follow the ideas of a PC trainer, rebuilt for this port. No part of the trainer is included.
 
 This is a fan project. It is not made, approved or supported by ThinkingStars, Lightning Games, Valve or the makers of any trainer. ANNO: Mutationem, its logo, its artwork and the game pictures shown here belong to their owners, and are not covered by the GPL.

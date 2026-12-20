@@ -30,6 +30,14 @@ final class Settings {
     /** the button that confirms: the right one (A) with the Nintendo layout, else the bottom one */
     int yesKey() { return pad() == Glyph.NINTENDO ? android.view.KeyEvent.KEYCODE_BUTTON_B : android.view.KeyEvent.KEYCODE_BUTTON_A; }
     int noKey() { return pad() == Glyph.NINTENDO ? android.view.KeyEvent.KEYCODE_BUTTON_A : android.view.KeyEvent.KEYCODE_BUTTON_B; }
+    /** where the game's rumble goes: "device", "pad" or "off" */
+    String rumble() { return get("rumble", "device"); }
+    /** "gl" (the device's OpenGL ES driver) or "vk" (ANGLE on Vulkan) */
+    String renderer() { return get("renderer", "gl"); }
+    /** the custom Vulkan driver's folder in files/drivers, or "" for the system driver */
+    String driver() { return get("driver", ""); }
+    /** ask for the renderer at every start */
+    boolean askRenderer() { return !get("askRenderer", "on").equals("off"); }
     String touch() { return get("touch", "auto"); }
     /** buttons on the second display */
     boolean second() { return get("second", "on").equals("on"); }
